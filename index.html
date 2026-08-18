@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dutch Driving Theory Quiz</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app">
+        <header>
+            <h1>🚗 Dutch Driving Theory Quiz</h1>
+            <p>Prepare for your CBR exam - 300 questions with full explanations</p>
+        </header>
+
+        <!-- Main Menu -->
+        <div id="main-menu" class="menu-container">
+            <div class="menu-grid">
+                <div class="menu-card" onclick="startExam()">
+                    <h2>📝 Exam</h2>
+                    <p>50 random questions - 30 minutes</p>
+                    <span class="badge">Pass: 41/50</span>
+                </div>
+                <div class="menu-card" onclick="startPractice()">
+                    <h2>📚 Practice</h2>
+                    <p>Choose category & number of questions</p>
+                    <span class="badge">Learn at your pace</span>
+                </div>
+                <div class="menu-card" onclick="showCategories()">
+                    <h2>📂 Categories</h2>
+                    <p>Practice specific topics</p>
+                    <span class="badge">10 categories</span>
+                </div>
+                <div class="menu-card" onclick="showHighScores()">
+                    <h2>🏆 High Scores</h2>
+                    <p>View your best results</p>
+                    <span class="badge">Permanent storage</span>
+                </div>
+                <div class="menu-card" onclick="showStats()">
+                    <h2>📊 Statistics</h2>
+                    <p>Track your progress</p>
+                    <span class="badge">Detailed analytics</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quiz Area -->
+        <div id="quiz-area" style="display:none;">
+            <div id="quiz-header">
+                <span id="category-display">Category</span>
+                <span id="progress-display">Question 1/50</span>
+                <span id="timer-display">⏱️ 30:00</span>
+                <span id="score-display">✅ 0</span>
+            </div>
+            <div id="question-container">
+                <h2 id="question-text">Loading question...</h2>
+                <div id="options-container"></div>
+                <div id="feedback-container"></div>
+                <button id="next-btn" onclick="nextQuestion()" style="display:none;">Next Question →</button>
+            </div>
+            <div id="result-container" style="display:none;"></div>
+        </div>
+
+        <!-- Categories -->
+        <div id="categories-area" style="display:none;">
+            <h2>📂 Select Category</h2>
+            <div id="category-list"></div>
+            <button onclick="backToMenu()" class="btn-back">← Back to Menu</button>
+        </div>
+
+        <!-- High Scores -->
+        <div id="highscores-area" style="display:none;">
+            <h2>🏆 High Scores</h2>
+            <div id="scores-list"></div>
+            <button onclick="backToMenu()" class="btn-back">← Back to Menu</button>
+        </div>
+
+        <!-- Statistics -->
+        <div id="stats-area" style="display:none;">
+            <h2>📊 Your Statistics</h2>
+            <div id="stats-container"></div>
+            <button onclick="backToMenu()" class="btn-back">← Back to Menu</button>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // GAME STATE
+        // ============================================
+        let questions = [];
+        let currentQuestions = [];
+        let currentIndex = 0;
+        let correctCount = 0;
+        let answered = false;
+        let timerInterval = null;
+        let timeLeft = 1800;
+        let isExamMode = false;
+
+        // ============================================
+        // LOAD QUESTIONS
+        // ============================================
+        async function loadQuestions() {
+            try {
+                const response = await fetch('questions.txt');
+                const text = await response.text();
+                const lines = text.split('\n').filter(line => line.trim());
+                
+                questions = lines.map(line => {
+                    const parts = line.split('|');
+                    return {
+                        category: parts[0],
+                        question: parts[1],
+                        options: [parts[2], parts[3], parts[4], parts[5], parts[6]],
+                        correct: parts[7],
+                        explanation: parts[8],
+                        wrongExplanations: [parts[9], parts[10], parts[11], parts[12], parts[13]]
+                    };
+                });
+                
+                console.log(`✅ Loaded ${questions.length} questions`);
+                return true;
+            } catch (error) {
+                console.error('❌ Error loading questions:', error);
+                alert('Could not load questions. Please check that questions.txt exists.');
+                return false;
+            }
+        }
+
+        // ============================================
+        // MENU FUNCTIONS
+        // ============================================
+        function backToMenu() {
+            document.getElementById('quiz-area').style.display = 'none';
+            document.getElementById('categories-area').style.display = 'none';
+            document.getElementById('highscores-area').style.display = 'none';
+            document.getElementById('stats-area').style.display = 'none';
+            document.getElementById('main-menu').style.display = 'block';
+            clearInterval(timerInterval);
+        }
+
+        function showCategories() {
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('categories-area').style.display = 'block';
+            
+            const categories = [...new Set(questions.map(q => q.category))];
+            const container = document.getElementById('category-list');
+            container.innerHTML = '';
+            
+            categories.forEach(cat => {
+                const count = questions.filter(q => q.category === cat).length;
+                const card = document.createElement('div');
+                card.className = 'category-card';
+                card.innerHTML = `
+                    <h3>${cat}</h3>
+                    <p>${count} questions</p>
+                    <button onclick="startPracticeCategory('${cat}')">Practice</button>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        // ============================================
+        // EXAM MODE
+        // ============================================
+        function startExam() {
+            if (questions.length === 0) {
+                alert('Questions not loaded yet. Please wait.');
+                return;
+            }
+            
+            isExamMode = true;
+            const shuffled = [...questions].sort(() => Math.random() - 0.5);
+            currentQuestions = shuffled.slice(0, 50);
+            currentIndex = 0;
+            correctCount = 0;
+            timeLeft = 1800;
+            answered = false;
+            
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('quiz-area').style.display = 'block';
+            document.getElementById('category-display').textContent = '📝 CBR Exam';
+            document.getElementById('score-display').textContent = '✅ 0';
+            
+            startTimer();
+            showQuestion();
+        }
+
+        // ============================================
+        // PRACTICE MODE
+        // ============================================
+        function startPractice() {
+            const category = prompt('Enter category (or leave blank for all):');
+            let count = parseInt(prompt('How many questions? (5-30):')) || 10;
+            count = Math.max(5, Math.min(30, count));
+            
+            let filtered = questions;
+            if (category && category.trim()) {
+                filtered = questions.filter(q => 
+                    q.category.toLowerCase().includes(category.toLowerCase())
+                );
+            }
+            
+            if (filtered.length === 0) {
+                alert('No questions found for that category.');
+                return;
+            }
+            
+            isExamMode = false;
+            const shuffled = [...filtered].sort(() => Math.random() - 0.5);
+            currentQuestions = shuffled.slice(0, Math.min(count, filtered.length));
+            currentIndex = 0;
+            correctCount = 0;
+            answered = false;
+            
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('quiz-area').style.display = 'block';
+            document.getElementById('category-display').textContent = '📚 Practice Mode';
+            document.getElementById('score-display').textContent = '✅ 0';
+            document.getElementById('timer-display').textContent = '⏱️ No timer';
+            
+            showQuestion();
+        }
+
+        function startPracticeCategory(category) {
+            isExamMode = false;
+            const filtered = questions.filter(q => q.category === category);
+            const shuffled = [...filtered].sort(() => Math.random() - 0.5);
+            currentQuestions = shuffled.slice(0, Math.min(30, shuffled.length));
+            currentIndex = 0;
+            correctCount = 0;
+            answered = false;
+            
+            document.getElementById('categories-area').style.display = 'none';
+            document.getElementById('quiz-area').style.display = 'block';
+            document.getElementById('category-display').textContent = `📚 ${category}`;
+            document.getElementById('score-display').textContent = '✅ 0';
+            document.getElementById('timer-display').textContent = '⏱️ No timer';
+            
+            showQuestion();
+        }
+
+        // ============================================
+        // QUESTION DISPLAY
+        // ============================================
+        function showQuestion() {
+            if (currentIndex >= currentQuestions.length) {
+                showResults();
+                return;
+            }
+            
+            const q = currentQuestions[currentIndex];
+            answered = false;
+            
+            document.getElementById('question-text').textContent = q.question;
+            document.getElementById('progress-display').textContent = 
+                `Question ${currentIndex + 1}/${currentQuestions.length}`;
+            
+            const container = document.getElementById('options-container');
+            container.innerHTML = '';
+            
+            const labels = ['A', 'B', 'C', 'D', 'E'];
+            q.options.forEach((opt, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'option-btn';
+                btn.textContent = `${labels[i]}. ${opt}`;
+                btn.dataset.index = i;
+                btn.onclick = () => selectOption(i);
+                container.appendChild(btn);
+            });
+            
+            document.getElementById('next-btn').style.display = 'none';
+            const feedback = document.getElementById('feedback-container');
+            if (feedback) feedback.innerHTML = '';
+        }
+
+        function selectOption(index) {
+            if (answered) return;
+            answered = true;
+            
+            const q = currentQuestions[currentIndex];
+            const correctLetter = q.correct;
+            const correctIndex = correctLetter.charCodeAt(0) - 65; // A=0, B=1, ...
+            const isCorrect = index === correctIndex;
+            
+            if (isCorrect) correctCount++;
+            
+            // Highlight answers
+            const buttons = document.querySelectorAll('.option-btn');
+            buttons.forEach((btn, i) => {
+                btn.disabled = true;
+                if (i === correctIndex) {
+                    btn.classList.add('correct');
+                } else if (i === index && !isCorrect) {
+                    btn.classList.add('incorrect');
+                }
+            });
+            
+            // Show feedback with explanations
+            const feedback = document.getElementById('feedback-container');
+            const letter = String.fromCharCode(65 + index); // 0=A, 1=B, ...
+            
+            let wrongExplanation = q.wrongExplanations[index] || 'No specific explanation available.';
+            
+            feedback.innerHTML = `
+                <div class="feedback ${isCorrect ? 'feedback-correct' : 'feedback-incorrect'}">
+                    <h3>${isCorrect ? '✅ Correct!' : '❌ Incorrect!'}</h3>
+                    <p><strong>Your answer:</strong> ${letter}. ${q.options[index]}</p>
+                    <p><strong>Correct answer:</strong> ${q.correct}. ${q.options[correctIndex]}</p>
+                    ${!isCorrect ? `<p><strong>Why your answer was wrong:</strong> ${wrongExplanation}</p>` : ''}
+                    <p><strong>Why the correct answer is right:</strong> ${q.explanation}</p>
+                    <p class="feedback-category">📂 Category: ${q.category}</p>
+                </div>
+            `;
+            
+            document.getElementById('score-display').textContent = `✅ ${correctCount}`;
+            document.getElementById('next-btn').style.display = 'block';
+        }
+
+        function nextQuestion() {
+            currentIndex++;
+            showQuestion();
+        }
+
+        // ============================================
+        // TIMER
+        // ============================================
+        function startTimer() {
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                const minutes = Math.floor(timeLeft / 60);
+                const seconds = timeLeft % 60;
+                document.getElementById('timer-display').textContent = 
+                    `⏱️ ${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+                
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    showResults();
+                }
+            }, 1000);
+        }
+
+        // ============================================
+        // RESULTS
+        // ============================================
+        function showResults() {
+            clearInterval(timerInterval);
+            document.getElementById('question-container').style.display = 'none';
+            document.getElementById('quiz-header').style.display = 'none';
+            document.getElementById('result-container').style.display = 'block';
+            
+            const total = currentQuestions.length;
+            const percentage = Math.round((correctCount / total) * 100);
+            const passed = isExamMode ? correctCount >= 41 : percentage >= 70;
+            
+            const container = document.getElementById('result-container');
+            container.innerHTML = `
+                <div class="result-card ${passed ? 'pass' : 'fail'}">
+                    <h2>${passed ? '🎉 PASSED!' : '😔 Try Again'}</h2>
+                    <div class="result-score">
+                        <span class="score-number">${correctCount}</span>
+                        <span class="score-total">/${total}</span>
+                    </div>
+                    <div class="result-percentage">${percentage}%</div>
+                    ${isExamMode ? `
+                        <p class="result-info">Pass mark: 41/50 (82%)</p>
+                        <p class="result-info">${passed ? '✅ You\'re ready for the CBR exam!' : `❌ You need ${41 - correctCount} more correct answers to pass.`}</p>
+                    ` : `
+                        <p class="result-info">Practice mode - keep improving!</p>
+                    `}
+                    <div class="result-details">
+                        <p>✅ Correct: ${correctCount}</p>
+                        <p>❌ Incorrect: ${total - correctCount}</p>
+                        <p>📂 Category: ${currentQuestions[0]?.category || 'Mixed'}</p>
+                    </div>
+                    <div class="result-actions">
+                        <button onclick="saveScore()" class="btn-save">💾 Save Score</button>
+                        <button onclick="backToMenu()" class="btn-menu">🏠 Menu</button>
+                        <button onclick="retryQuiz()" class="btn-retry">🔄 Retry</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function retryQuiz() {
+            if (isExamMode) {
+                startExam();
+            } else {
+                const currentCategory = currentQuestions[0]?.category;
+                if (currentCategory) {
+                    startPracticeCategory(currentCategory);
+                } else {
+                    startPractice();
+                }
+            }
+        }
+
+        // ============================================
+        // HIGH SCORES (localStorage)
+        // ============================================
+        function saveScore() {
+            const name = prompt('Enter your name for the leaderboard:') || 'Anonymous';
+            const total = currentQuestions.length;
+            const percentage = Math.round((correctCount / total) * 100);
+            const passed = isExamMode ? correctCount >= 41 : percentage >= 70;
+            
+            const scores = JSON.parse(localStorage.getItem('drivingScores') || '[]');
+            scores.push({
+                name: name,
+                score: correctCount,
+                total: total,
+                percentage: percentage,
+                passed: passed,
+                date: new Date().toISOString(),
+                category: currentQuestions[0]?.category || 'Mixed',
+                mode: isExamMode ? 'Exam' : 'Practice'
+            });
+            scores.sort((a, b) => b.percentage - a.percentage);
+            localStorage.setItem('drivingScores', JSON.stringify(scores.slice(0, 20)));
+            
+            alert('💾 Score saved successfully!');
+            showHighScores();
+        }
+
+        function showHighScores() {
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('highscores-area').style.display = 'block';
+            
+            const scores = JSON.parse(localStorage.getItem('drivingScores') || '[]');
+            const container = document.getElementById('scores-list');
+            
+            if (scores.length === 0) {
+                container.innerHTML = '<p>No scores yet. Take an exam and save your score!</p>';
+                return;
+            }
+            
+            container.innerHTML = `
+                <table class="score-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Name</th>
+                            <th>Score</th>
+                            <th>%</th>
+                            <th>Pass</th>
+                            <th>Mode</th>
+                            <th>Category</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${scores.map((s, i) => `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td>${s.name}</td>
+                                <td>${s.score}/${s.total}</td>
+                                <td><strong>${s.percentage}%</strong></td>
+                                <td>${s.passed ? '✅' : '❌'}</td>
+                                <td>${s.mode || 'Mixed'}</td>
+                                <td>${s.category}</td>
+                                <td>${new Date(s.date).toLocaleDateString()}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+                <button onclick="clearScores()" class="btn-clear">🗑️ Clear All Scores</button>
+            `;
+        }
+
+        function clearScores() {
+            if (confirm('Are you sure you want to delete all scores?')) {
+                localStorage.removeItem('drivingScores');
+                showHighScores();
+            }
+        }
+
+        // ============================================
+        // STATISTICS
+        // ============================================
+        function showStats() {
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('stats-area').style.display = 'block';
+            
+            const scores = JSON.parse(localStorage.getItem('drivingScores') || '[]');
+            const container = document.getElementById('stats-container');
+            
+            if (scores.length === 0) {
+                container.innerHTML = '<p>📊 No data yet. Take some exams and save your scores!</p>';
+                return;
+            }
+            
+            const totalExams = scores.length;
+            const passedExams = scores.filter(s => s.passed).length;
+            const avgScore = scores.reduce((sum, s) => sum + s.percentage, 0) / scores.length;
+            const bestScore = Math.max(...scores.map(s => s.percentage));
+            const worstScore = Math.min(...scores.map(s => s.percentage));
+            
+            // Category performance
+            const categoryStats = {};
+            scores.forEach(s => {
+                if (!categoryStats[s.category]) {
+                    categoryStats[s.category] = { total: 0, count: 0 };
+                }
+                categoryStats[s.category].total += s.percentage;
+                categoryStats[s.category].count++;
+            });
+            
+            container.innerHTML = `
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <h3>📊 Total Exams</h3>
+                        <p>${totalExams}</p>
+                    </div>
+                    <div class="stat-card">
+                        <h3>✅ Pass Rate</h3>
+                        <p>${Math.round((passedExams / totalExams) * 100)}%</p>
+                    </div>
+                    <div class="stat-card">
+                        <h3>📈 Average Score</h3>
+                        <p>${Math.round(avgScore)}%</p>
+                    </div>
+                    <div class="stat-card">
+                        <h3>🏆 Best Score</h3>
+                        <p>${Math.round(bestScore)}%</p>
+                    </div>
+                    <div class="stat-card">
+                        <h3>📉 Worst Score</h3>
+                        <p>${Math.round(worstScore)}%</p>
+                    </div>
+                </div>
+                <div class="category-stats">
+                    <h3>📂 Category Performance</h3>
+                    ${Object.entries(categoryStats).map(([cat, data]) => `
+                        <div class="category-stat">
+                            <span>${cat}</span>
+                            <span>${Math.round(data.total / data.count)}% (${data.count} attempts)</span>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="progress-tips">
+                    <h3>💡 Tips for Improvement</h3>
+                    <ul>
+                        ${avgScore < 70 ? '<li>Focus on practicing all categories more often</li>' : ''}
+                        ${Object.entries(categoryStats).some(([cat, data]) => (data.total / data.count) < 60) ? 
+                            '<li>Focus on your weakest categories identified above</li>' : ''}
+                        ${totalExams > 0 && bestScore < 70 ? '<li>Review the explanations for questions you got wrong</li>' : ''}
+                        ${totalExams > 5 && avgScore < 80 ? '<li>Try the exam mode for a more realistic experience</li>' : ''}
+                        ${bestScore >= 82 ? '<li>🎉 You\'re ready for the CBR exam! Keep practicing to maintain your score.</li>' : ''}
+                    </ul>
+                </div>
+            `;
+        }
+
+        // ============================================
+        // KEYBOARD SHORTCUTS
+        // ============================================
+        document.addEventListener('keydown', (e) => {
+            if (e.key >= '1' && e.key <= '5') {
+                const buttons = document.querySelectorAll('.option-btn');
+                const idx = parseInt(e.key) - 1;
+                if (buttons[idx] && !buttons[idx].disabled) {
+                    buttons[idx].click();
+                }
+            }
+            if (e.key === 'Enter' || e.key === ' ') {
+                const nextBtn = document.getElementById('next-btn');
+                if (nextBtn.style.display !== 'none') nextBtn.click();
+            }
+        });
+
+        // ============================================
+        // INITIALIZATION
+        // ============================================
+        async function init() {
+            const loaded = await loadQuestions();
+            if (!loaded) {
+                alert('⚠️ Could not load questions. Please check the questions.txt file.');
+            }
+        }
+
+        // Start the app
+        init();
+    </script>
+</body>
+</html>
